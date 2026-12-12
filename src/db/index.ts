@@ -6,14 +6,30 @@
 
 import { Database } from 'bun:sqlite';
 import { createHash } from 'crypto';
-import { readFileSync, existsSync, mkdirSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { mkdirSync } from 'fs';
+import { dirname } from 'path';
+import initial from './migrations/001_initial.sql' with { type: 'text' };
+import constraints from './migrations/002_constraints.sql' with { type: 'text' };
+import applicationFeatures from './migrations/003_application_features.sql' with { type: 'text' };
+import queryIndexes from './migrations/004_query_indexes.sql' with { type: 'text' };
+import captureBodyMetadata from './migrations/005_capture_body_metadata.sql' with { type: 'text' };
+import sourcePdfs from './migrations/006_source_pdfs.sql' with { type: 'text' };
+import storageMigrationState from './migrations/007_storage_migration_state.sql' with { type: 'text' };
+import mcpTokens from './migrations/008_mcp_tokens.sql' with { type: 'text' };
 import type { CanonicalBodyFormat, CaptureBodyRow, CaptureMetadataRow, CaptureRow, JobRow, PdfSourceKind, SourcePdfMetadata, UrlRow } from '../types.js';
 import { normaliseUrl } from '../capture/url.js';
 import { detectStoredCaptureFormat, readStoredCaptureBytes } from '../capture/canonical.js';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
+const migrations = [
+  { version: 1, file: '001_initial.sql', sql: initial },
+  { version: 2, file: '002_constraints.sql', sql: constraints },
+  { version: 3, file: '003_application_features.sql', sql: applicationFeatures },
+  { version: 4, file: '004_query_indexes.sql', sql: queryIndexes },
+  { version: 5, file: '005_capture_body_metadata.sql', sql: captureBodyMetadata },
+  { version: 6, file: '006_source_pdfs.sql', sql: sourcePdfs },
+  { version: 7, file: '007_storage_migration_state.sql', sql: storageMigrationState },
+  { version: 8, file: '008_mcp_tokens.sql', sql: mcpTokens },
+];
 
 export function openDatabase(dbPath: string): Database {
   // Ensure the data directory exists
@@ -47,26 +63,8 @@ export function runMigrations(db: Database): void {
     .all()
     .map((r) => r.version);
 
-  const migrationsDir = join(__dirname, 'migrations');
-  const migrations = [
-    { version: 1, file: '001_initial.sql' },
-    { version: 2, file: '002_constraints.sql' },
-    { version: 3, file: '003_application_features.sql' },
-    { version: 4, file: '004_query_indexes.sql' },
-    { version: 5, file: '005_capture_body_metadata.sql' },
-    { version: 6, file: '006_source_pdfs.sql' },
-    { version: 7, file: '007_storage_migration_state.sql' },
-  ];
-
-  for (const { version, file } of migrations) {
+  for (const { version, file, sql } of migrations) {
     if (applied.includes(version)) continue;
-
-    const sqlPath = join(migrationsDir, file);
-    if (!existsSync(sqlPath)) {
-      throw new Error(`Migration file not found: ${sqlPath}`);
-    }
-
-    const sql = readFileSync(sqlPath, 'utf-8');
 
     // Each migration is atomic. Migration 3 predates conditional ADD COLUMN
     // support, so repair databases where one or more columns were added before
@@ -808,12 +806,12 @@ export function removeTagFromCapture(db: Database, captureId: number, tagName: s
   })();
 }
 
-export function getCaptureTags(db: Database, captureId: number): string[] {
+export function getCaptureTags(db: Database, captureId: number, limit = -1): string[] {
   return db
-    .query<{ name: string }, [number]>(
-      'SELECT t.name FROM tags t JOIN capture_tags ct ON ct.tag_id = t.id WHERE ct.capture_id = ? ORDER BY t.name COLLATE NOCASE',
+    .query<{ name: string }, [number, number]>(
+      'SELECT t.name FROM tags t JOIN capture_tags ct ON ct.tag_id = t.id WHERE ct.capture_id = ? ORDER BY t.name COLLATE NOCASE, t.name LIMIT ?',
     )
-    .all(captureId)
+    .all(captureId, limit)
     .map((r) => r.name);
 }
 

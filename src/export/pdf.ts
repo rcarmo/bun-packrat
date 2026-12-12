@@ -6,7 +6,8 @@
  * No PDF is retained after the response.
  */
 
-import { chromium } from 'playwright';
+import type { Browser } from 'playwright';
+import { loadChromium } from '../capture/chromium.js';
 import { mkdirSync, unlinkSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -41,12 +42,12 @@ export async function exportPdf(
   const htmlPath = join(tmpDir, `capture-${captureId}-${Date.now()}.html`);
   const pdfPath = join(tmpDir, `capture-${captureId}-${Date.now()}.pdf`);
 
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
+  let browser: Browser | null = null;
 
   try {
     await Bun.write(htmlPath, htmlBytes);
 
-    browser = await chromium.launch({
+    browser = await loadChromium().launch({
       headless: true,
       executablePath: findChromiumExecutable(browsersPath),
     });

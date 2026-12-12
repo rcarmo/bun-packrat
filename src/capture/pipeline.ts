@@ -5,7 +5,8 @@
  * → derived extraction metadata → storage.
  */
 
-import { chromium } from 'playwright';
+import type { Browser } from 'playwright';
+import { loadChromium } from './chromium.js';
 import { createHash } from 'crypto';
 import type { Database } from 'bun:sqlite';
 import type { PackratConfig, CaptureResult } from '../types.js';
@@ -123,11 +124,11 @@ export async function capturePage(
   });
 
   const warnings: string[] = [];
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | null = null;
+  let browser: Browser | null = null;
 
   try {
     // 5. Launch browser
-    browser = await withDeadline(chromium.launch({
+    browser = await withDeadline(loadChromium().launch({
       headless: true,
       executablePath: findChromiumExecutable(config.playwrightBrowsersPath),
     }), config.captureTimeoutMs, 'Chromium launch');

@@ -1,6 +1,6 @@
 # Deployment
 
-Packrat can run as one Docker container or as a local Bun process. Docker includes the matching Chromium binaries and runtime libraries.
+Packrat can run as one Docker container, as a local Bun process, or as an [AOT-compiled server](aot-release.md). Docker includes the matching Chromium binaries and runtime libraries.
 
 ## Docker
 
@@ -49,6 +49,8 @@ The entry point reads `/config/.env`. To run with host-matching file ownership, 
 |---|---|
 | `make build` | Build the image. |
 | `make build-clean` | Rebuild without the Docker cache. |
+| `make build-aot` | Compile the server and stage the Playwright packages in `dist/`. |
+| `make package-aot` | Package the baseline Linux x86-64 executable with a SHA-256 checksum. |
 | `make run` | Start the service. |
 | `make up` | Build and start. |
 | `make stop` | Stop and remove the container. |
@@ -59,9 +61,9 @@ The entry point reads `/config/.env`. To run with host-matching file ownership, 
 
 ## Published images
 
-Pushing a semantic version tag such as `v0.3.1` runs type checking and the full test suite before publishing a multi-platform image to `ghcr.io/rcarmo/bun-packrat`. Chromium installation in the test job has a five-minute bound and one retry. The workflow produces full, major/minor, major and `latest` tags for `linux/amd64` and `linux/arm64`, uses the GitHub Actions build cache, and attaches build provenance.
+A `v*` tag must match `package.json`. The [release checks](release.md) run type checking, the full test suite, packaged AOT tests, and TLS smoke tests on native amd64 and arm64 Docker runners before GHCR publishing. The same checks can run manually without publishing.
 
-The release workflow keeps the five newest semantic-version package releases and their multi-platform manifest safety window. It removes older package versions outside that window and keeps the five newest workflow runs. Publication runs only for `v*` tag pushes; ordinary branches and manual dispatches cannot publish or prune images.
+A stable tag such as `v0.4.0` writes the full, major/minor, major and `latest` image tags. A prerelease such as `v0.4.0-rc.1` writes only `0.4.0-rc.1` and does not run package or workflow-run cleanup. Stable publishing attaches build provenance and retains five stable releases and their manifest safety window.
 
 ```bash
 docker pull ghcr.io/rcarmo/bun-packrat:latest

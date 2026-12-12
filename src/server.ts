@@ -8,8 +8,8 @@ import type { PackratConfig, CaptureMetadataRow } from './types.js';
 import {
   openDatabase, runMigrations,
   getCaptureHtml, getCaptureById, getSourcePdfMetadata, getSourcePdfRange, getSourcePdfText, listCaptures, searchCaptures,
-  getCaptureTags, getCaptureTagsByIds, addTagToCapture, removeTagFromCapture, listTags, getJobById, getJobAttempts,
-  createJob, getCaptureAliases, updateCaptureNote, cancelJob,
+  getCaptureTags, getCaptureTagsByIds, listTags, getJobById, getJobAttempts,
+  getCaptureAliases, cancelJob,
   countCaptures, getCaptureDeleteImpact, getCaptureDeleteImpactsByIds, deleteCapture,
 } from './db/index.js';
 import { JobQueue } from './queue/index.js';
@@ -23,6 +23,11 @@ import { exportEpub } from './export/epub.js';
 import { exportPdf } from './export/pdf.js';
 import { loadConfig } from './config.js';
 import { parseSingleByteRange } from './http/range.js';
+import { captureFormats, changeCaptureTag, enqueueCapture, setCaptureNote } from './capture/actions.js';
+import { createMcpHandler } from './mcp/http.js';
+import { createTokenAdmin, isTokenAdminPath } from './mcp/admin.js';
+import { authenticateBearer } from './mcp/tokens.js';
+import { archiveTools } from './mcp/tools.js';
 
 const config = loadConfig();
 if (!config.authDisabled && !config.authPassword) {
@@ -30,6 +35,15 @@ if (!config.authDisabled && !config.authPassword) {
 }
 const db = openDatabase(config.dbPath);
 runMigrations(db);
+const mcpListen = config.mcp?.listen;
+const mcp = config.mcp ? createMcpHandler({
+  baseUrl: config.mcp.origin,
+  authenticate: header => authenticateBearer(db, header),
+  tools: archiveTools(db, invalidateIndexResponseCache),
+}) : null;
+const tokenAdmin = config.mcp && config.authPassword
+  ? createTokenAdmin(db, config.mcp.archiveOrigin, new URL('/mcp', config.mcp.origin), req => isAdminAuthenticated(req, config))
+  : null;
 
 const markdownAssetCache = new Map<number, { assets: MarkdownAsset[]; bytes: number; touchedAt: number }>();
 const MAX_MARKDOWN_ASSET_CACHE_BYTES = 32 * 1024 * 1024;
@@ -47,11 +61,6 @@ const queue = new JobQueue({
     await warmDefaultIndexResponse();
   },
 });
-queue.start();
-
-// Graceful shutdown
-process.on('SIGTERM', () => { queue.stop(); db.close(); process.exit(0); });
-process.on('SIGINT',  () => { queue.stop(); db.close(); process.exit(0); });
 
 const server = Bun.serve({
   port: config.port,
@@ -59,6 +68,8 @@ const server = Bun.serve({
 
   async fetch(req) {
     const url = new URL(req.url);
+    if (url.pathname === '/mcp') return mcp && !mcpListen ? mcp(req) : json404();
+    if (isTokenAdminPath(url.pathname)) return tokenAdmin ? tokenAdmin(req, url.pathname) : json404();
     if (!isAuthorised(req, config)) return authRequired();
     if (!isSameOriginMutation(req, url)) {
       return Response.json({ error: 'Cross-origin mutation rejected' }, { status: 403 });
@@ -138,7 +149,7 @@ const server = Bun.serve({
     if (method === 'POST' && recaptureMatch) {
       const capture = getCaptureById(db, parseInt(recaptureMatch[1], 10));
       if (!capture) return json404('Capture not found');
-      const jobId = createJob(db, 'capture', { url: capture.source_url, force: true });
+      const jobId = enqueueCapture(db, capture.source_url, true);
       invalidateIndexResponseCache();
       return Response.json({ message: 'Recapture queued', jobId, url: capture.source_url }, { status: 202 });
     }
@@ -152,9 +163,8 @@ const server = Bun.serve({
       if (noteValue != null && typeof noteValue !== 'string') {
         return Response.json({ error: '"note" must be a string or null' }, { status: 400 });
       }
-      const note = typeof noteValue === 'string' ? noteValue.trim().slice(0, 10_000) : null;
-      updateCaptureNote(db, id, note || null);
-      return Response.json({ ok: true, note: note || null });
+      const note = setCaptureNote(db, id, typeof noteValue === 'string' ? noteValue : null);
+      return Response.json({ ok: true, note });
     }
 
     // ── Exports ───────────────────────────────────────────────────────────
@@ -180,13 +190,12 @@ const server = Bun.serve({
         const tag = typeof tagValue === 'string' ? tagValue.trim() : '';
         if (!tag) return Response.json({ error: '"tag" is required' }, { status: 400 });
         try {
-          if (method === 'POST') addTagToCapture(db, id, tag);
-          else removeTagFromCapture(db, id, tag);
+          const tags = changeCaptureTag(db, id, tag, method === 'POST');
           invalidateIndexResponseCache();
+          return Response.json({ ok: true, tags });
         } catch (err: any) {
           return Response.json({ error: err?.message ?? 'Invalid tag' }, { status: 400 });
         }
-        return Response.json({ ok: true, tags: getCaptureTags(db, id) });
       }
     }
 
@@ -251,7 +260,7 @@ const server = Bun.serve({
       if (idempotencyKey && idempotencyKey.length > 200) {
         return Response.json({ error: 'Idempotency-Key is too long' }, { status: 400 });
       }
-      const jobId = createJob(db, 'capture', { url: rawUrl, force: body?.force === true }, idempotencyKey);
+      const jobId = enqueueCapture(db, rawUrl, body?.force === true, idempotencyKey);
       invalidateIndexResponseCache();
       return Response.json({ message: 'Capture queued', jobId, url: rawUrl }, { status: 202 });
     }
@@ -283,6 +292,35 @@ const server = Bun.serve({
     return new Response('Not found', { status: 404 });
   },
 });
+
+const mcpServer = (() => {
+  if (!mcpListen || !mcp) return null;
+  try {
+    return Bun.serve({
+      ...mcpListen,
+      fetch: req => new URL(req.url).pathname === '/mcp' ? mcp(req) : json404(),
+    });
+  } catch (cause) {
+    void server.stop(true);
+    db.close();
+    throw new Error(`Could not bind MCP to ${mcpListen.hostname} on port ${mcpListen.port}`, { cause });
+  }
+})();
+
+function stop() {
+  void mcpServer?.stop(true);
+  void server.stop(true);
+  queue.stop();
+  db.close();
+  process.exit(0);
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+queue.start();
+
+if (mcpListen && config.mcp) {
+  console.log(JSON.stringify({ event: 'mcp.started', ...mcpListen, url: new URL('/mcp', config.mcp.origin).href }));
+}
 
 console.log(
   JSON.stringify({
@@ -1006,17 +1044,7 @@ function summariseCapture(c: CaptureMetadataRow) {
 
 function summariseCaptureForApi(c: CaptureMetadataRow) {
   const summary = summariseCapture(c);
-  let formats: string[] = [];
-  if (c.status === 'succeeded' && c.body_format) {
-    formats = ['html', 'article-html', 'markdown', 'markdown-zip', 'epub', 'pdf'];
-    if (c.body_format === 'mhtml') formats.unshift('mhtml');
-  }
-  if (c.status === 'succeeded' && c.source_pdf_sha256) {
-    formats.push('source-pdf');
-    if (c.source_pdf_extraction_status === 'succeeded' || c.source_pdf_extraction_status === 'image_only') {
-      formats.push('source-pdf-text');
-    }
-  }
+  const formats = captureFormats(c);
   return {
     ...summary,
     availableFormats: formats,
@@ -1106,7 +1134,10 @@ function parseWarnings(value: string | null): string[] {
 }
 
 function isAuthorised(req: Request, config: PackratConfig): boolean {
-  if (config.authDisabled) return true;
+  return config.authDisabled || isAdminAuthenticated(req, config);
+}
+
+function isAdminAuthenticated(req: Request, config: PackratConfig): boolean {
   if (!config.authPassword) return false;
   const header = req.headers.get('authorization');
   if (!header?.startsWith('Basic ')) return false;

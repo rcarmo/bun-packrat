@@ -7,7 +7,7 @@ Packrat reads configuration from environment variables when the process starts. 
 | `PACKRAT_DB` | `./data/packrat.db` | SQLite database path. Docker sets `/data/packrat.db`. |
 | `HOST` | `0.0.0.0` | HTTP bind address. |
 | `PORT` | `3047` | HTTP port, from 1 to 65535. |
-| `PACKRAT_BASE_URL` | `http://localhost:3047` | Public service URL used in CLI output and the bookmarklet. |
+| `PACKRAT_BASE_URL` | `http://localhost:3047` | Public service URL used in CLI output and the bookmarklet. Must be the public HTTP(S) origin when MCP is enabled. |
 | `PLAYWRIGHT_BROWSERS_PATH` | `/workspace/bin/pw-browsers` | Playwright browser directory. Docker sets `/browsers`. |
 | `PACKRAT_CAPTURE_TIMEOUT_MS` | `60000` | Browser navigation and operation timeout in milliseconds. |
 | `PACKRAT_MAX_CONCURRENT_CAPTURES` | `2` | Parallel capture workers, from 1 to 16. |
@@ -23,7 +23,11 @@ Packrat reads configuration from environment variables when the process starts. 
 | `PACKRAT_CAPTURE_SETTLING_MS` | `1000` | Delay after readiness and before scrolling, from 0 to 60000 ms. |
 | `PACKRAT_AUTH_USER` | `packrat` | HTTP Basic authentication username. |
 | `PACKRAT_AUTH_PASSWORD` | unset | Required password unless authentication is disabled. |
-| `PACKRAT_AUTH_DISABLED` | `0` | Set to `1` to disable authentication deliberately. |
+| `PACKRAT_AUTH_DISABLED` | `0` | Set to `1` to allow anonymous access to the archive UI and HTTP API. This does not bypass MCP or token administration authentication. |
+| `PACKRAT_MCP_ENABLED` | `0` | Set to `1` to enable the [MCP endpoint and token administration](mcp.md). |
+| `PACKRAT_MCP_HOST` | unset | IP address or hostname for a dedicated MCP listener. Setting this or `PACKRAT_MCP_PORT` moves `/mcp` off the archive listener. Defaults to `127.0.0.1` if only the port is set. |
+| `PACKRAT_MCP_PORT` | unset | Dedicated MCP port, 1–65535. Defaults to `3048` if only `PACKRAT_MCP_HOST` is set. |
+| `PACKRAT_MCP_BASE_URL` | derived | Public HTTP(S) origin for MCP. Defaults to the dedicated bind address and port, or `PACKRAT_BASE_URL` on the shared listener. Required for a wildcard dedicated bind. |
 | `PUID` | process default | Docker entry-point user ID. Set it in the Compose environment. |
 | `PGID` | process default | Docker entry-point group ID. Set it in the Compose environment. |
 
@@ -39,9 +43,9 @@ The primary document must reach `DOMContentLoaded`. A configured `load` or `netw
 
 ## Authentication
 
-Startup requires `PACKRAT_AUTH_PASSWORD` unless `PACKRAT_AUTH_DISABLED=1`. All UI and API routes use the same authentication policy.
+Startup requires `PACKRAT_AUTH_PASSWORD` unless `PACKRAT_AUTH_DISABLED=1`. The archive UI and HTTP API share the Basic Auth policy. If enabled, `/mcp` requires a scoped Bearer token and `/settings/access-tokens` requires configured Basic credentials even when the archive is public.
 
-Browser-originated mutations must be same-origin. Requests from command-line clients without `Origin` and `Sec-Fetch-Site` headers are accepted.
+Browser-originated archive mutations must be same-origin. The HTTP API also accepts mutations from command-line clients without `Origin` and `Sec-Fetch-Site` headers. Token administration requires a same-origin form with a CSRF token.
 
 ## Source PDFs
 

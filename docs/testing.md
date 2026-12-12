@@ -26,6 +26,7 @@ The EPUB suite calls `epubcheck` when it is installed. The compliance test skips
 | `tests/epub.test.ts` | EPUB 3 structure and optional `epubcheck` compliance. |
 | `tests/features.test.ts` | Deletion, pagination, index actions and Markdown provenance. |
 | `tests/markdown.test.ts` | Markdown conversion and offline ZIP export. |
+| `tests/mcp.test.ts` | MCP protocol, scoped credentials, browser token creation and revocation, archive reads and annotations, and submission ownership. |
 | `tests/overlays.test.ts` | Overlay removal without deleting article content. |
 | `tests/pdf.test.ts` | Direct-PDF capture, bounded extraction, deduplication and range delivery. |
 | `tests/phase1.test.ts` | Extraction, sanitisation, storage, readiness and image recovery. |

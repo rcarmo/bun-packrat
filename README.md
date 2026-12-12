@@ -34,6 +34,7 @@ Open <http://localhost:3047/> and sign in as `packrat`.
 For an unauthenticated service on a trusted network, set `PACKRAT_AUTH_DISABLED=1` explicitly.
 
 ## Develop locally
+Use Bun 1.4.5, the version pinned in CI and the Docker image.
 
 ```bash
 bun install
@@ -45,6 +46,8 @@ PACKRAT_AUTH_DISABLED=1 bun run start
 The default database path is `./data/packrat.db`.
 
 ## Project status
+
+The [0.4.0 release candidate](docs/release.md) adds opt-in [MCP access](docs/mcp.md) and a checksummed [Linux x86-64 AOT package](docs/aot-release.md).
 
 Packrat v0.3.1 runs on Bun 1.4 and includes fresh web/PDF capture, search, offline reading, export, deletion, backup, verification, queue recovery, ArchiveBox import and original-PDF enrichment. It also:
 

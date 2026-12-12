@@ -20,39 +20,35 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  test:
-    name: Test
+  release:
+    name: Validate release tag
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      stable: ${{ steps.tags.outputs.stable }}
+      tags: ${{ steps.tags.outputs.tags }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.0
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Type-check
-        run: bun run typecheck
-      - name: Install Chromium for browser tests
-        timeout-minutes: 12
-        shell: bash
-        run: |
-          set -euo pipefail
-          install_chromium() {
-            timeout --signal=TERM --kill-after=30s 5m bunx playwright install --with-deps chromium
-          }
-          if ! install_chromium; then
-            echo 'First Chromium installation attempt timed out or failed; retrying once.' >&2
-            sleep 10
-            install_chromium
-          fi
-      - name: Test
-        run: bun test
+          bun-version: 1.4.5
+      - name: Validate version and image tags
+        id: tags
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: bun run scripts/release-tags.ts "$RELEASE_TAG"
+
+  verify:
+    name: Release gates
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-check.yml
 
   publish:
     name: Publish multi-platform image
-    needs: test
+    needs: [release, verify]
     runs-on: ubuntu-24.04
     outputs:
       digest: ${{ steps.build.outputs.digest }}
@@ -74,11 +70,8 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+          flavor: latest=false
+          tags: ${{ needs.release.outputs.tags }}
           labels: |
             org.opencontainers.image.title=bun-packrat
             org.opencontainers.image.description=SQLite-backed single-file web archive
@@ -105,7 +98,8 @@ jobs:
 
   cleanup-package:
     name: Keep five package versions
-    needs: publish
+    needs: [release, publish]
+    if: ${{ needs.release.outputs.stable == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -156,8 +150,8 @@ jobs:
 
   cleanup-runs:
     name: Keep five workflow runs
-    needs: [publish, cleanup-package]
-    if: ${{ always() && needs.publish.result == 'success' }}
+    needs: [release, publish, cleanup-package]
+    if: ${{ always() && needs.release.outputs.stable == 'true' && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
