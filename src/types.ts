@@ -175,4 +175,9 @@ export interface PackratConfig {
   authUser: string;
   authPassword: string;
   authDisabled: boolean;
+  mcp: {
+    archiveOrigin: URL;
+    origin: URL;
+    listen: { hostname: string; port: number } | null;
+  } | null;
 }

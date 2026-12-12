@@ -1,0 +1,87 @@
+name: Check release artifacts
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  aot:
+    name: Tests and Linux x86-64 AOT package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Install Chromium for browser tests
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          set -euo pipefail
+          install_chromium() {
+            timeout --signal=TERM --kill-after=30s 5m bunx playwright install --with-deps chromium
+          }
+          if ! install_chromium; then
+            sleep 10
+            install_chromium
+          fi
+      - name: Test source
+        run: |
+          bun run typecheck
+          make test
+      - name: Package the AOT executable
+        run: make package-aot
+      - name: Verify the checksum and test the unpacked executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=$(find dist/release -maxdepth 1 -name '*.tar.gz' -print -quit)
+          test -n "$package"
+          archive=$(basename "$package")
+          (cd dist/release && sha256sum --check "$archive.sha256")
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          tar -xzf "$package" -C "$scratch"
+          PACKRAT_TEST_BINARY="$scratch/${archive%.tar.gz}/packrat" bun test tests/mcp.test.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packrat-linux-x64
+          path: dist/release/
+          if-no-files-found: error
+
+  docker-smoke:
+    name: Docker and TLS smoke (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install smoke-test dependencies
+        run: bun install --frozen-lockfile
+      - uses: docker/setup-buildx-action@v3
+      - name: Build a local image without publishing
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          push: false
+          tags: packrat:verify
+      - name: Smoke-test the image behind a TLS reverse proxy
+        run: ./scripts/smoke-docker.sh packrat:verify

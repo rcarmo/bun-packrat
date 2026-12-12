@@ -1,6 +1,6 @@
 {
   "name": "bun-packrat",
-  "version": "0.3.1",
+  "version": "0.4.0-rc.1",
   "description": "SQLite-backed web archive with canonical MHTML and byte-exact source PDF capture",
   "private": true,
   "type": "module",
@@ -14,14 +14,14 @@
     "typecheck": "bun --bun ./node_modules/.bin/tsc --noEmit"
   },
   "dependencies": {
-    "@mozilla/readability": "^0.5.0",
-    "linkedom": "^0.18.9",
-    "pdfjs-dist": "5.4.149",
-    "playwright": "^1.50.0"
+    "@mozilla/readability": "^0.6.0",
+    "linkedom": "^0.18.15",
+    "pdfjs-dist": "6.5.438",
+    "playwright": "^1.66.0"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.0",
-    "@types/node": "^22.0.0",
-    "typescript": "^5.7.0"
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
   }
 }

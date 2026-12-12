@@ -12,12 +12,22 @@ describe('database upgrade and backup', () => {
     try {
       const old = new Database(path, { create: true });
       old.exec(readFileSync(join(import.meta.dir, '../src/db/migrations/001_initial.sql'), 'utf-8'));
+      old.exec(`
+        INSERT INTO urls (id, normalised, original, domain)
+        VALUES (7, 'https://example.com/', 'https://example.com/', 'example.com');
+        INSERT INTO captures (id, url_id, source_url, final_url, extracted_text)
+        VALUES (9, 7, 'https://example.com/', 'https://example.com/', 'archived word');
+        INSERT INTO captures_fts(captures_fts) VALUES('delete-all');
+      `);
       old.close();
 
       const db = openDatabase(path);
       runMigrations(db);
+      expect(db.query<{ rowid: number }, [string]>(
+        'SELECT rowid FROM captures_fts WHERE captures_fts MATCH ?',
+      ).all('domain:example AND archived')).toEqual([{ rowid: 9 }]);
       const versions = db.query<{ version: number }, []>('SELECT version FROM schema_migrations ORDER BY version').all().map((r) => r.version);
-      expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(versions).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
       const columns = db.query<{ name: string }, []>('PRAGMA table_info(captures)').all().map((r) => r.name);
       expect(columns).toContain('note');
       expect(columns).toContain('capture_duration_ms');
@@ -63,7 +73,7 @@ describe('database upgrade and backup', () => {
       const restored = openDatabase(backup);
       const integrity = restored.query<{ integrity_check: string }, []>('PRAGMA integrity_check').get();
       expect(integrity?.integrity_check).toBe('ok');
-      expect(restored.query<{ n: number }, []>('SELECT COUNT(*) n FROM schema_migrations').get()?.n).toBe(7);
+      expect(restored.query<{ n: number }, []>('SELECT COUNT(*) n FROM schema_migrations').get()?.n).toBe(8);
       restored.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

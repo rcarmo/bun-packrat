@@ -26,7 +26,9 @@ export async function extractPdf(
   bytes: Uint8Array,
   limits: PdfExtractionLimits = DEFAULT_PDF_EXTRACTION_LIMITS,
 ): Promise<PdfExtractionResult> {
-  const worker = new Worker(new URL('./extract-worker.ts', import.meta.url).href, { type: 'module' });
+  const compiled = typeof PACKRAT_COMPILED !== 'undefined' && PACKRAT_COMPILED;
+  const entry = compiled ? './src/pdf/extract-worker.ts' : new URL('./extract-worker.ts', import.meta.url).href;
+  const worker = new Worker(entry, { type: 'module' });
   return await new Promise<PdfExtractionResult>((resolve) => {
     let settled = false;
     const finish = (result: PdfExtractionResult) => {

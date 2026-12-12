@@ -1,3 +1,6 @@
+// Register PDF.js's worker handler inside this Bun Worker. A static import also
+// keeps it in the executable instead of relying on PDF.js's dynamic file lookup.
+import 'pdfjs-dist/legacy/build/pdf.worker.mjs';
 import { getDocument, PasswordResponses } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 interface ExtractRequest {
@@ -23,15 +26,14 @@ self.onmessage = async (event: MessageEvent<ExtractRequest>) => {
     status: 'failed', pageCount: null, title: null, text: '', textBytes: 0,
     textTruncated: false, warnings: [], error: null,
   };
-  let document: Awaited<ReturnType<typeof getDocument>['promise']> | null = null;
+  let loadingTask: ReturnType<typeof getDocument> | undefined;
   try {
-    const loadingTask = getDocument({
+    loadingTask = getDocument({
       data: bytes,
-      isEvalSupported: false,
       useSystemFonts: true,
       stopAtErrors: false,
     });
-    document = await loadingTask.promise;
+    const document = await loadingTask.promise;
     response.pageCount = document.numPages;
     if (document.numPages > maxPages) {
       response.warnings.push(`PDF has ${document.numPages} pages; text extraction stopped after ${maxPages}`);
@@ -85,7 +87,7 @@ self.onmessage = async (event: MessageEvent<ExtractRequest>) => {
       response.error = String(error?.message ?? error).slice(0, 1000);
     }
   } finally {
-    await document?.destroy().catch(() => {});
+    await loadingTask?.destroy().catch(() => {});
   }
   self.postMessage(response);
 };

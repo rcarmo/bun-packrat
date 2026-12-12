@@ -17,7 +17,7 @@ services:
       # Service
       HOST: "0.0.0.0"
       PORT: "3047"
-      PACKRAT_BASE_URL: "http://localhost:3047"
+      PACKRAT_BASE_URL: "${PACKRAT_BASE_URL:-http://localhost:3047}"
 
       # Tuning — override as needed
       PACKRAT_CAPTURE_TIMEOUT_MS: "60000"
@@ -31,6 +31,10 @@ services:
       PACKRAT_AUTH_USER: "packrat"
       PACKRAT_AUTH_PASSWORD: "${PACKRAT_AUTH_PASSWORD:-}"
       PACKRAT_AUTH_DISABLED: "${PACKRAT_AUTH_DISABLED:-0}"
+      PACKRAT_MCP_ENABLED: "${PACKRAT_MCP_ENABLED:-0}"
+      PACKRAT_MCP_HOST: "${PACKRAT_MCP_HOST:-}"
+      PACKRAT_MCP_PORT: "${PACKRAT_MCP_PORT:-}"
+      PACKRAT_MCP_BASE_URL: "${PACKRAT_MCP_BASE_URL:-}"
 
       # Run as specific UID:GID (match your host user to avoid permission issues)
       # PUID: "1000"
