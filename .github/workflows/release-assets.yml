@@ -1,0 +1,56 @@
+name: Attach AOT release assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing GitHub prerelease or release tag
+        type: string
+        required: true
+      source_run_id:
+        description: Completed release-check workflow run that produced packrat-linux-x64
+        type: number
+        required: true
+
+concurrency:
+  group: release-assets-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  attach:
+    name: Attach the verified AOT archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify the source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          result=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion,headSha,workflowName,event)
+          test "$(jq -r .conclusion <<< "$result")" = success
+          test "$(jq -r .workflowName <<< "$result")" = "Publish Docker image"
+          test "$(jq -r .event <<< "$result")" = push
+          sha=$(jq -r .headSha <<< "$result")
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/${{ inputs.release_tag }}" --jq .object.sha)
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_sha" --jq .object.sha)
+          test "$tag" = "$sha"
+      - name: Download the workflow-built archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.source_run_id }}" --repo "$GITHUB_REPOSITORY" --name packrat-linux-x64 --dir release
+      - name: Verify and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check ./*.sha256)
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
+          gh release upload "$RELEASE_TAG" release/*.tar.gz release/*.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets --jq .

@@ -96,9 +96,39 @@ jobs:
       - name: Inspect published image
         run: docker buildx imagetools inspect "${REGISTRY}/${IMAGE_NAME}@${{ steps.build.outputs.digest }}"
 
+  attach-release:
+    name: Attach AOT assets to the release
+    needs: [release, publish, verify]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download the verified AOT archive
+        uses: actions/download-artifact@v4
+        with:
+          name: packrat-linux-x64
+          path: release
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.release.outputs.stable == 'false' }}
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check ./*.sha256)
+          if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            if [[ "$PRERELEASE" == true ]]; then
+              gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --prerelease --verify-tag --generate-notes
+            else
+              gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+            fi
+          fi
+          gh release upload "$RELEASE_TAG" release/*.tar.gz release/*.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+
   cleanup-package:
     name: Keep five package versions
-    needs: [release, publish]
+    needs: [release, publish, attach-release]
     if: ${{ needs.release.outputs.stable == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
@@ -150,7 +180,7 @@ jobs:
 
   cleanup-runs:
     name: Keep five workflow runs
-    needs: [release, publish, cleanup-package]
+    needs: [release, publish, attach-release, cleanup-package]
     if: ${{ always() && needs.release.outputs.stable == 'true' && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
